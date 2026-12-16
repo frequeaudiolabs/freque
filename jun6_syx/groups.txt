@@ -1,0 +1,3 @@
+# JUN6: how many of the JUNO-106 patches in this folder go into the firmware (the first ones, in file order).
+# Each costs about 60 bytes of the flash image; the CI log's "ok image" line shows what is left.
+max: 32

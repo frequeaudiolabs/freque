@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Freque Audio Labs (Skiff)
+"""PRO5's imported sounds: Prophet-5 / Prophet-10 (Rev 4) program dumps from pro5_syx/*.syx, as a header.
+
+  tools/gen_pro5_bank.py OUT.h [SYXDIR]
+
+Every file in SYXDIR (default pro5_syx/ beside tools/) is read in name order; a file may hold one dump or a whole
+bank (frames F0 .. F7 back to back). A frame is Sequential's wire format (src/pro5_patch.c p5_patch_decode: ID 0x32,
+133 raw bytes, or ID 0x31, 128; command 2 a program with group and program, 3 the edit buffer). The sound's name
+is raw bytes 65..84. pro5_syx/groups.txt (optional) picks what is kept: "groups: 9" keeps the program dumps whose
+group byte is 9 (Sequential's FACTORY file has 5..9, its USER file 0..4; the instrument's own 1978 sounds are the
+FACTORY file's 9), "max: 80" is PRO5_MAX; a sound that repeats another byte for byte is left out (the USER file
+and the FACTORY file hold the same sounds). At most PRO5_MAX sounds are kept (default 40: one bank of the instrument; the environment
+variable PRO5_MAX raises it, 240 at most: the image has to hold them, about 190 bytes each). No such files: no sounds,
+the header says so and PRO5 has its nine own. Names: upper case, 12 letters at most, unique (a repeat gets a number).
+The frames that do not decode are skipped and listed."""
+import os
+import sys
+from pathlib import Path
+
+RAW_MAX = 133
+NAME, NAME_LEN = 65, 20
+
+
+def decode(f):
+    """The patch of one frame as 133 raw bytes (a 128-byte patch zero-padded), or None (p5_patch_decode)."""
+    n = len(f)
+    if n < 5 or f[0] != 0xF0 or f[-1] != 0xF7 or f[1] != 1 or f[2] not in (0x31, 0x32) or f[3] not in (2, 3):
+        return None
+    start = 6 if f[3] == 2 else 4
+    if n <= start or (f[3] == 2 and (f[4] > 9 or f[5] > 39)):
+        return None
+    packed = n - start - 1
+    size = {152: 133, 147: 128}.get(packed)
+    if not size:
+        return None
+    raw, pos, i = [], 0, start
+    while i < n - 1:
+        k = min(7, size - pos)
+        mask = f[i]
+        i += 1
+        if mask >= 128 or (mask >> k):
+            return None
+        for j in range(k):
+            b = f[i]
+            i += 1
+            if b >= 128:
+                return None
+            raw.append(b | (((mask >> j) & 1) << 7))
+            pos += 1
+    return bytes(raw) + bytes(RAW_MAX - size)
+
+
+def frames(data):
+    out, cur = [], None
+    for b in data:
+        if b == 0xF0:
+            cur = [b]
+        elif cur is not None:
+            cur.append(b)
+            if b == 0xF7:
+                out.append(bytes(cur))
+                cur = None
+    return out
+
+
+def clean_name(raw, k):
+    s = "".join(chr(c) if 32 <= c <= 126 else " " for c in raw[NAME:NAME + NAME_LEN]).strip().upper()
+    s = "".join(c if c.isalnum() or c in " .-+/#&'!?" else " " for c in s)
+    s = " ".join(s.split())[:12].strip()
+    return s or "P5 %03d" % (k + 1)
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    out = Path(sys.argv[1])
+    src = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "pro5_syx"
+    cap = min(240, max(0, int(os.environ.get("PRO5_MAX", "40"))))
+    groups, cfg = None, src / "groups.txt"
+    if cfg.is_file():
+        for ln in cfg.read_text(errors="replace").splitlines():
+            key, _, val = ln.split("#")[0].partition(":")
+            key = key.strip().lower()
+            if key == "groups":
+                groups = {int(x) for x in val.replace(",", " ").split() if x.strip().isdigit()}
+            elif key == "max" and val.strip().isdigit() and "PRO5_MAX" not in os.environ:
+                cap = min(240, int(val))
+    patches, skipped, files = [], 0, sorted(src.glob("*.syx")) + sorted(src.glob("*.SYX")) if src.is_dir() else []
+    dup = left_out = 0
+    old = []
+    for fn in files:
+        data, got = fn.read_bytes(), 0
+        for fr in frames(data):
+            raw = decode(fr)
+            if raw is None:
+                skipped += 1
+            elif groups is not None and not (fr[3] == 2 and fr[4] in groups):
+                left_out += 1                           # (a dump of another group, or an edit buffer)
+            elif raw in patches:
+                dup += 1
+            else:
+                patches.append(raw)
+                got += 1
+        if not got and data.count(b"\xf0\x01\x01"):      # the 1978-84 instrument's own dump (ID 01 01, nibbles)
+            old.append("%s (%d programs)" % (fn.name, data.count(b"\xf0\x01\x01")))
+        print("gen_pro5_bank: %s: %d sounds" % (fn.name, got))
+    kept = patches[:cap]
+    names, seen = [], {}
+    for k, raw in enumerate(kept):
+        nm = clean_name(raw, k)
+        if nm in seen:
+            seen[nm] += 1
+            suf = str(seen[nm])
+            nm = nm[:12 - len(suf)].rstrip() + suf
+        seen.setdefault(nm, 1)
+        names.append(nm)
+    L = ["/* generated by tools/gen_pro5_bank.py: PRO5's imported sounds (%d of %d found in %s) */" %
+         (len(kept), len(patches), src), "#pragma once", "#include <stdint.h>", "#define PRO5_NBANK %du" % len(kept)]
+    L.append("#define PRO5_BANK_LIST(X) \\")
+    for nm in names:
+        L.append("    X(\"%s\") \\" % nm)
+    L.append("    /* end */")
+    L.append("static const uint8_t PRO5_BANK[%d][%d] = {" % (len(kept) + 1, RAW_MAX))
+    for raw in kept:
+        L.append("    {" + ",".join(str(b) for b in raw) + "},")
+    L.append("    {0},   /* (never a zero-size array) */")
+    L.append("};")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L) + "\n")
+    msg = "gen_pro5_bank: %d sounds from %d files" % (len(kept), len(files))
+    if len(patches) > len(kept):
+        msg += " (%d more left out: PRO5_MAX=%d)" % (len(patches) - len(kept), cap)
+    if dup:
+        msg += " (%d repeats left out)" % dup
+    if left_out:
+        msg += " (%d left out by groups.txt)" % left_out
+    if skipped:
+        msg += " (%d frames skipped: not Prophet-5/10 Rev 4 program dumps)" % skipped
+    print(msg)
+    for o in old:
+        print("gen_pro5_bank: WARNING %s is in the ORIGINAL Prophet-5 format (F0 01 01 ..., 1978-84): not read. "
+              "PRO5 reads the Rev 4 files (F0 01 32 ...): Sequential's free factory banks, sequential.com/support/download/prophet-5-10-sounds/" % o)
+
+
+if __name__ == "__main__":
+    main()

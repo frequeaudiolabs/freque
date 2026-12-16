@@ -1,0 +1,34 @@
+name: build-dev
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python packages
+        run: pip install Pillow fonttools
+      - name: JieLi toolchain
+        run: tools/get_toolchain.sh
+      - name: AC79 SDK
+        run: |
+          git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+            https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+      - name: Build
+        run: ./build.sh
+      - name: Tests
+        continue-on-error: true
+        run: AC79_SDK="$HOME/fw-AC79_AIoT_SDK" sh tests/run_tests.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freque-build
+          path: |
+            build/felucca.fwsc
+            build/felucca.bin
+            build/loader/ota.bin

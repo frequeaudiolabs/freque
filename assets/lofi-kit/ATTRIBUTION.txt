@@ -1,0 +1,7 @@
+LOFI KIT (the SAMPLE engine's one built-in set)
+
+The wav files here are made by tools/make_lofi_kit.py (GPL-3.0-only, like the rest of Skiff): every hit is synthesized from
+sines, squares and noise, then run through a 12 bit, 26.04 kHz stage in the manner of a 1980s sampler. No recording and no
+other maker's sample is in them.
+
+If you put your own wavs here, they are yours: do not add recordings you have no right to share to a public copy of this tree.

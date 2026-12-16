@@ -1,0 +1,7 @@
+Delete these from the repository (GitHub: open the file, ... > Delete file), then delete this file too:
+
+pro5_syx/P5_Factory_Programs_FACTORY_v1.03.syx   (Sequential's factory sounds)
+jun6_syx/j106-factory.syx                        (Roland's factory patches)
+
+They are replaced by FREQUE's own sounds: pro5_syx/FREQUE_pro5_sounds.syx and jun6_syx/FREQUE_jun6_sounds.syx.
+The files stay in the repository's history until the history is rewritten.

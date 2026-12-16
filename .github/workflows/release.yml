@@ -1,0 +1,79 @@
+name: release
+# Run by hand: Actions > release > Run workflow, with the version (X.Y, e.g. 0.1; X.Y-rc1 for a candidate).
+# It builds the release package (identity FM-1_7XY, version string vX.Y), and puts it on a GitHub release vX.Y.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, one digit each: 0.1 (or 0.1-rc1)'
+        required: true
+        default: '0.1'
+      prerelease:
+        description: 'Mark the release as a pre-release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]\.[0-9](-[A-Za-z0-9]+)?$' || { echo "version $VERSION: use X.Y or X.Y-suffix, one digit each"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python packages
+        run: pip install Pillow fonttools
+      - name: JieLi toolchain
+        run: tools/get_toolchain.sh
+      - name: AC79 SDK
+        run: |
+          git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+            https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+      - name: Build the release package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: ./build.sh --release "$VERSION"
+      - name: Release notes
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          PKG="build/freque-$VERSION.fwsc"
+          test -f "$PKG" || { echo "no $PKG"; ls build; exit 1; }
+          SHA=$(sha256sum "$PKG" | cut -d' ' -f1)
+          cat > notes.md <<'NOTES'
+          **FREQUE @VER@**: live groovebox firmware for the M-VAVE FM-1 (a fork of Skiff 2.7, which is a fork of Felucca).
+          An early release: it works on the maker's FM-1. See the README for what it is and what is different from Skiff.
+
+          **Install** (this replaces the firmware of your unit; you do it at your own risk, and keep the official package
+          so you can go back):
+
+          1. Save the unit's contents first (the browser emulator can read them from the unit to a file).
+          2. Download `freque-@VER@.fwsc` below, and this repository's `tools/` folder (or the whole repository).
+          3. With the unit connected by USB: `python3 tools/fm1_install.py freque-@VER@.fwsc`
+          4. To go back to the official firmware: `python3 tools/fm1_install.py FM-1.fwsc` (the official M-VAVE file,
+             V15 or V16, which you download yourself).
+
+          SHA-256 of `freque-@VER@.fwsc`: `@SHA@`
+
+          GPL-3.0-only. The Freque Audio Labs logo and name are not under the GPL: see `assets/logo/LICENSE.txt`.
+          NOTES
+          sed -i "s/@VER@/$VERSION/g; s/@SHA@/$SHA/g" notes.md
+          cat notes.md
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          FLAG=""
+          [ "$PRERELEASE" = "true" ] && FLAG="--prerelease"
+          gh release create "v$VERSION" "build/freque-$VERSION.fwsc" \
+            --title "FREQUE v$VERSION" --notes-file notes.md --target "$GITHUB_SHA" $FLAG

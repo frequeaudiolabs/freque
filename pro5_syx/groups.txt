@@ -1,0 +1,6 @@
+# Which groups of the dumps PRO5 keeps (at most 40 sounds by default).
+# FREQUE_pro5_sounds.syx: FREQUE's own 24 sounds (tools/make_own_patches.py), all in group 9.
+# A dump of Sequential's factory banks (P5_Factory_Programs_FACTORY_v1_03.syx: groups 5..9, 40 sounds each; the USER
+# file holds groups 0..4) would be read the same way; they are Sequential's: keep them out of a public repository.
+# "max: 80" keeps more than 40 sounds (the firmware image has to have room: about 190 bytes each).
+groups: 9

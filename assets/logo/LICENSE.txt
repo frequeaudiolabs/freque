@@ -1,0 +1,29 @@
+The Freque Audio Labs logo and name
+===================================
+
+What this covers
+  - assets/logo/freque_icon.png (the icon, on its plate)
+  - docs/logo/freque-logo.jpg (the same logo with the name)
+  - the picture built from the icon for the power-on screen (build/gen/ui_logo.h, made by
+    tools/gen_splash_logo.py at build time)
+  - the names "Freque", "FREQUE" and "Freque Audio Labs"
+
+Copyright (C) 2026 Freque Audio Labs. All rights reserved.
+
+These files and names are NOT under the GPL-3.0-only licence that covers the rest of this
+repository (see LICENSING.md). The code that draws the logo is GPL-3.0-only; the logo itself is not.
+
+What you may do
+  - Keep the logo in unmodified copies of this repository, and share FREQUE firmware packages
+    exactly as Freque Audio Labs publishes them.
+  - Show the logo or the name to say that something is FREQUE firmware (for example "FREQUE
+    v0.1 on an M-VAVE FM-1"), without suggesting that Freque Audio Labs made or approved it.
+
+What needs written permission
+  - Any other use: a modified firmware, a fork, a product, a shop page or a site of your own.
+  - If you share a modified firmware, take the logo and the name out of it first: replace
+    assets/logo/freque_icon.png, and the "FREQUE" and "AUDIO LABS" texts of the power-on screen
+    (firmware/src/ui_draw.c draw_splash) and of ABOUT (firmware/src/ui_menu.c), with your own.
+    The credits to Skiff, Felucca and the others stay.
+
+Questions or permission: through the issues of https://github.com/frequeaudiolabs/freque

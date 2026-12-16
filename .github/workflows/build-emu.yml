@@ -1,0 +1,29 @@
+name: build-emu
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  emu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Python packages
+        run: pip install Pillow fonttools
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.74
+      - name: Generate tables
+        run: python3 -c "import sys; sys.path.insert(0,'tools'); import build; build.generate()"
+      - name: Build emulator
+        run: sh web/emu/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freque-emu
+          path: |
+            build/emu
+            build/panel.js

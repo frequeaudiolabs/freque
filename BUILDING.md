@@ -1,0 +1,164 @@
+# Building Skiff
+
+The build makes three files in `build/`:
+
+| File | What |
+| --- | --- |
+| `felucca.bin` | the firmware app |
+| `loader/ota.bin` | the update loader |
+| `felucca.fwsc` | the installable package (app + loader) |
+
+## Prerequisites (macOS)
+
+- Python 3 with Pillow and fontTools: `pip3 install Pillow fonttools` (the UI font and icons are
+  rasterised at build time)
+- Docker Desktop. The JieLi toolchain is Linux x86-64 only; the build runs each tool in a
+  `linux/amd64` `debian:bookworm-slim` container (Rosetta on Apple silicon). Keep the source
+  tree in a folder Docker can share, e.g. under `/Users`.
+- The JieLi Linux toolchain (clang 4.0.1 for pi32v2, from JieLi's package server):
+
+  ```
+  tools/get_toolchain.sh            # installs to ~/.jieli/toolchain
+  ```
+
+- The JieLi AC79 SDK (Apache-2.0). The package uses three of its files
+  (`cpu/wl82/tools/uboot.boot`, `cfg_tool.bin`, `cfg/eq_cfg_hw.bin`); they are not part of this tree.
+
+  ```
+  git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+      https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
+  ```
+
+- Node.js (optional, for the web tests).
+- Emscripten (optional, `emcc`: the browser emulator, `web/emu/`).
+
+On Linux x86-64 the toolchain runs natively and Docker is not needed.
+
+## Build
+
+```
+./build.sh
+```
+
+`JIELI_TOOLCHAIN` and `AC79_SDK` override the default locations
+(`~/.jieli/toolchain`, `~/fw-AC79_AIoT_SDK`).
+
+`./build.sh --release 1.2` makes a release build: the package identity becomes `FM-1_712`
+(Skiff's 7XY; Felucca's are 9XY) and the version string `v1.2`; the package is `build/skiff-1.2.fwsc`, and
+`build/release-1.2/` holds what a release ships: the package, the app
+(`skiff-1.2-app.bin`), `SHA256SUMS`, the samples' attributions (`ATTRIBUTION.txt` for the CC0 sets,
+`ATTRIBUTION-BREAKS.txt` for SLICE's BREAK and FUNK), `LICENSE`, `LICENSING.md` and
+`LICENSES/` (the package contains Apache-2.0 SDK files, so the licence texts travel with it).
+`web/make_site.py build/skiff-1.2.fwsc 1.2 OUT` makes the GitHub Pages site from it: the browser installer, the
+editor and the package with its licences.
+
+No build has the USB serial console (MENU > SYSTEM > USB SERIAL), a developer tool: the unit is a plain audio + MIDI
+device, as a release (before 2.7 every build but `--release` had it). `./build.sh --console` builds it in, and leaves
+out the cast behind the Skiff Editor's Screen tab (`FELUCCA_CAST=0`), so the FM-1's app still fits its flash. Run the
+tests on a default build: a console build's TIMER5 interrupt polls the console too, past its target budget.
+
+`BOARD=smk37 ./build.sh` builds for the M-VAVE SMK-37 Pro instead ([SMK37.md](SMK37.md)): `build/skiff-smk37.fwsc`,
+identity `SMK-37 Pro_700` (a release `SMK-37 Pro_7XY`, `skiff-smk37-X.Y.fwsc`). `MODEL=elite` or `MODEL=mke` makes the
+same firmware under the SMK-37 Elite's or the MKE-P37's model name (`skiff-smk37-elite.fwsc`, `skiff-smk37-mke.fwsc`),
+so each unit's stock updater still takes its factory package later. The FM-1 build is unchanged by it, byte for byte.
+Both boards write the same files in `build/`: build the SMK first, copy its package out, build the FM-1 last, then
+run the tests (they read the FM-1's binaries; the SMK packages left in `build/` are checked too).
+
+Build options (environment, `0` or `1`; defaults in `firmware/src/felucca.c`, `core.h` and `icons.c`, `FELUCCA_CDC`'s
+in `tools/build.py`: the host tests build the console in):
+
+| Flag | Default | |
+| --- | --- | --- |
+| `FELUCCA_FLASH` | 1 | settings, presets and projects in flash |
+| `FELUCCA_OTA` | 1 | update entry (needs `FELUCCA_FLASH`) |
+| `FELUCCA_CDC` | 0 | USB serial console and MENU > SYSTEM > USB SERIAL (`--console`; `1` keeps the cast too, if it fits) |
+| `FELUCCA_CDC_DEFAULT` | 1 | `0`: the console is built in but left out of USB from boot (as MENU > USB SERIAL OFF) |
+| `FELUCCA_CAST` | 1 | the FM-1's cast, the Skiff Editor's Screen tab (`--console`: 0; the SMK-37 has none) |
+| `FELUCCA_UAC` | 1 | USB audio input (the master output, stereo, 44.1 or 48 kHz) |
+| `FELUCCA_UAC_48K` | 1 | `0`: the USB audio input at 44.1 kHz only, as up to 1.0.5.2 (`firmware/src/usb.c`) |
+| `FELUCCA_UART` | 1 | TRS MIDI IN |
+| `FELUCCA_SLICE` | 1 | the SLICE engine |
+| `FELUCCA_ICONS` | 1 | parameter icons on the knob cards |
+| `FELUCCA_FM4` | 0 | the retired DIGITAL engine (4-operator FM) instead of its FM6 conversion |
+
+`FELUCCA_USB_LAYOUT` (`0` to `3`, default `0`) picks other USB descriptor layouts for testing; see
+`firmware/src/usb.c`.
+
+## Samples
+
+(Skiff fork) The SAMPLE engine's one built-in set is the LOFI KIT: the wav files in `assets/lofi-kit/`, in file-name
+order, the first on the key F3 (16 at most; each cut at 1.2 s and stored as 4 bit ADPCM at 26.04 kHz). They are made by
+`tools/make_lofi_kit.py` (synthesized: no recording), and you can put your own wavs there instead (the same names, or any
+names: the order of the names is the order of the keys). Without wavs in that folder the build still works, with no set in
+the SAMPLE engine: it plays a plain sine at the note's pitch, and the screen says NO SAMPLE.
+The kit is played by two engines: **SMP-DRM** (a drum track: eight lanes, the sequence screen's lanes and EDIT's lane mixer
+with a LEVEL, a PAN and a mute a lane, a closed hat choking the open one; KIT A and B are two sets of eight of the 16 hits) and
+**SMP-SYN** (the old SAMPLE engine: one sound a key, its own sequence and EDIT screens; user sets of the SMK-37 build).
+HOLD (EDIT, the TONE page) plays the samples without interpolation, BITS takes bits off (40 = 12 bit): together
+the SP-1200's grit.
+
+## Browser emulator
+
+```
+./build.sh
+web/emu/build.sh
+python3 -m http.server -d build 8790        # open http://localhost:8790/emu/ (the page loads ../panel.js)
+```
+
+`web/emu/felucca_web.c` builds the firmware's sources as the host tests do, against a simulated FM-1, and
+Emscripten compiles it to WebAssembly (`build/emu/felucca.wasm`, with `index.html`, `worklet.js` and the font in `fonts/`). The page
+keeps the flash's storage sectors (projects, user presets, settings) in the browser. Not emulated: USB (audio,
+MIDI out, the editor, updates), TRS MIDI and the user sample slots. The site has it at
+<https://illuminus5.github.io/skiff/try/> (`web/make_site.py` copies `build/emu` there: build it with `EMU_PREVIEW=0` after
+the release build). It is Felucca's, after X0X's: <https://hugelton.github.io/Felucca/webapp/try/> runs Felucca.
+
+## Tests
+
+```
+tests/run_tests.sh
+```
+
+Runs the host tests and, with Node.js, the web page tests (and, with Emscripten too, the browser emulator's). Run it after `./build.sh`
+(it uses `build/` and needs `AC79_SDK` set as for the build). The suites cover flash storage,
+user presets, projects of every format, backup, the keys and knobs, MIDI (USB, TRS, clock,
+control), USB audio, the update entry and loader, the command-line installer, the UI (the real
+drawing code against stubs: every screen in every palette is rendered and checked for clipped or
+overlapping text; PNGs land in `build/ui_new/`), every engine (DRUM, NOISE, PHYS, FM6, SLICE, the
+DIGITAL conversion), the chord keys, the modulation matrix, the FX layer, the reverbs, the SLICER
+and swing. With `DAISYSP` pointing at a DaisySP checkout, the PHYS models are also compared with
+their floating-point originals; without it that test is skipped.
+
+The regression suite (`tests/regress.c`) renders every engine and preset and compares a
+hash of each render with `tests/golden.txt`; it also checks levels, voices and the CPU
+cost (`tests/cpu_baseline.txt`, `tests/target_budget.txt`). After an intended change of
+the sound, `GOLDEN_UPDATE=1 sh tests/run_tests.sh` rewrites the hashes; `BUDGET_UPDATE=1`
+does the same for the cost files. The UI renders (`tests/ui_render.c`) do the same for the screen: a hash of every
+picture in `tests/ui_golden.txt`, rewritten by `UI_GOLDEN_UPDATE=1` after an intended change of the look.
+
+What a change costs in flash and RAM: build the commit before it in a folder of its own (`git archive`), then
+`python3 tools/size_diff.py OLD/build/felucca.elf build/felucca.elf` lists the sections, symbols and source files
+that grew or shrank.
+
+## Install
+
+Use the web installer in Chrome or Edge:
+<https://hugelton.github.io/Felucca/webapp/installer/>. It installs the released package.
+
+From the command line (needs `pip3 install mido python-rtmidi`):
+
+```
+python3 tools/fm1_install.py build/felucca.fwsc
+python3 tools/fm1_install.py --info          # identity of the connected FM-1
+```
+
+Or, to install your own build from the web installer, make a local copy of the site and open it from `localhost`
+(Web MIDI needs a secure context):
+
+```
+python3 web/make_site.py build/felucca.fwsc dev /tmp/felucca-site
+cd /tmp/felucca-site && python3 -m http.server 8000
+# open http://localhost:8000/webapp/installer/
+```
+
+Installing firmware is at your own risk. If an install fails and the FM-1 no longer
+starts, recovery needs [FM-1-transporter](https://github.com/kurogedelic/FM-1-transporter).
